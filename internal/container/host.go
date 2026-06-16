@@ -28,6 +28,9 @@ type Host struct {
 	Available     bool     `json:"available"`
 	Swarm         bool     `json:"-"`
 	Group         string   `json:"group,omitempty"`
+	DiskTotal     uint64   `json:"diskTotal,omitempty"`
+	DiskUsed      uint64   `json:"diskUsed,omitempty"`
+	DiskFree      uint64   `json:"diskFree,omitempty"`
 }
 
 func (h Host) String() string {

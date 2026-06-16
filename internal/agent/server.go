@@ -272,6 +272,9 @@ func (s *server) HostInfo(ctx context.Context, in *pb.HostInfoRequest) (*pb.Host
 			DockerVersion: host.DockerVersion,
 			Runtime:       host.Runtime,
 			AgentVersion:  s.version,
+			DiskTotal:     host.DiskTotal,
+			DiskUsed:      host.DiskUsed,
+			DiskFree:      host.DiskFree,
 		},
 	}, nil
 }

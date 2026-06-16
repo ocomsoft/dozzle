@@ -10,6 +10,9 @@ export type Host = {
   runtime?: "docker" | "podman";
   agentVersion: string;
   group?: string;
+  diskTotal?: number;
+  diskUsed?: number;
+  diskFree?: number;
 };
 
 const hosts = ref(

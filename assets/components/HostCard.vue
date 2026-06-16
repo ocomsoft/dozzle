@@ -35,7 +35,7 @@
         </ul>
       </div>
 
-      <div class="grid grid-cols-2 gap-2 md:gap-3" v-if="stats">
+      <div class="grid grid-cols-2 gap-2 md:gap-3" :class="{ 'md:grid-cols-3': host.diskTotal }" v-if="stats">
         <MetricCard
           :icon="PhCpu"
           :value="stats.weighted.movingAverage.totalCPU"
@@ -57,6 +57,19 @@
           :formatValue="(value) => formatBytes(value, { decimals: 1 })"
           :label="formatBytes(host.memTotal, { decimals: 1 })"
         />
+
+        <MetricCard
+          v-if="host.diskTotal"
+          class="max-md:col-span-2"
+          :icon="PhHardDrives"
+          :value="diskPercent"
+          :chartData="diskHistory"
+          container-class="bg-accent/10"
+          text-class="text-accent"
+          bar-class="bg-accent"
+          :formatValue="(value) => `${value.toFixed(1)}%`"
+          :label="`${formatBytes(host.diskFree ?? 0, { decimals: 1 })} free`"
+        />
       </div>
     </div>
   </div>
@@ -67,6 +80,7 @@ import type { Host } from "@/stores/hosts";
 import { Container } from "@/models/Container";
 import PhCpu from "~icons/ph/cpu";
 import PhMemory from "~icons/ph/memory";
+import PhHardDrives from "~icons/ph/hard-drives";
 
 const props = defineProps<{
   host: Host;
@@ -113,6 +127,23 @@ const memHistory = computed(() =>
 );
 
 const stats = reactive({ mostRecent: totalStat, weighted: useExponentialMovingAverage(totalStat) });
+
+const diskPercent = computed(() =>
+  props.host.diskTotal ? ((props.host.diskUsed ?? 0) / props.host.diskTotal) * 100 : 0,
+);
+
+// Disk usage arrives periodically via update-host events; accumulate a rolling
+// window of samples so the metric card can render a trend.
+const diskHistory = ref<{ percent: number; value: number }[]>([]);
+watch(
+  () => [props.host.diskTotal, props.host.diskUsed],
+  () => {
+    if (!props.host.diskTotal) return;
+    diskHistory.value.push({ percent: diskPercent.value, value: diskPercent.value });
+    if (diskHistory.value.length > 300) diskHistory.value.shift();
+  },
+  { immediate: true },
+);
 
 watch(
   () => hostContainers.value,

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -421,7 +422,30 @@ func (d *DockerClient) Ping(ctx context.Context) error {
 }
 
 func (d *DockerClient) Host() container.Host {
-	return d.host
+	host := d.host
+	// Disk usage is read from the local filesystem, so it is only meaningful
+	// for the host Dozzle (or an agent) is actually running on. Remote tcp
+	// clients would report Dozzle's own filesystem, which is misleading.
+	if host.Type == "local" {
+		if total, used, free, err := container.DiskUsage(hostFilesystemRoot()); err != nil {
+			log.Debug().Err(err).Str("path", hostFilesystemRoot()).Msg("failed to read host disk usage")
+		} else {
+			host.DiskTotal = total
+			host.DiskUsed = used
+			host.DiskFree = free
+		}
+	}
+	return host
+}
+
+// hostFilesystemRoot is the path statfs'd for host disk usage. Defaults to "/".
+// Override with DOZZLE_HOST_FS_ROOT to point at a mounted host filesystem when
+// Dozzle runs inside a container (e.g. -v /:/host:ro and DOZZLE_HOST_FS_ROOT=/host).
+func hostFilesystemRoot() string {
+	if p := os.Getenv("DOZZLE_HOST_FS_ROOT"); p != "" {
+		return p
+	}
+	return "/"
 }
 
 // RawClient returns the underlying *client.Client if the DockerCLI is one.

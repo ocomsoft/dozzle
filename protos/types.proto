@@ -116,6 +116,9 @@ message Host {
   string agentVersion = 11;
   string dockerVersion = 12;
   string runtime = 13;
+  uint64 diskTotal = 14;
+  uint64 diskUsed = 15;
+  uint64 diskFree = 16;
 }
 
 enum ContainerAction {

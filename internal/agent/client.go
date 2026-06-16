@@ -391,6 +391,9 @@ func (c *Client) Host(ctx context.Context) (container.Host, error) {
 		Runtime:       info.Host.Runtime,
 		AgentVersion:  info.Host.AgentVersion,
 		Group:         c.group,
+		DiskTotal:     info.Host.DiskTotal,
+		DiskUsed:      info.Host.DiskUsed,
+		DiskFree:      info.Host.DiskFree,
 	}
 	if c.nameOverride != "" {
 		host.Name = c.nameOverride

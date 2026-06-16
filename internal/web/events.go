@@ -2,6 +2,7 @@ package web
 
 import (
 	"net/http"
+	"time"
 
 	"github.com/amir20/dozzle/internal/analytics"
 	"github.com/amir20/dozzle/internal/auth"
@@ -11,6 +12,10 @@ import (
 	"github.com/amir20/dozzle/types"
 	"github.com/rs/zerolog/log"
 )
+
+// hostRefreshInterval controls how often hosts are re-emitted to refresh
+// slow-moving metrics like disk usage.
+const hostRefreshInterval = 15 * time.Second
 
 func (h *handler) streamEvents(w http.ResponseWriter, r *http.Request) {
 	sseWriter, err := support_web.NewSSEWriter(r.Context(), w, r)
@@ -53,8 +58,20 @@ func (h *handler) streamEvents(w http.ResponseWriter, r *http.Request) {
 
 	go sendBeaconEvent(h, r, len(allContainers))
 
+	// Periodically re-emit hosts so slow-moving host metrics (disk usage)
+	// stay current on the dashboard without a page reload.
+	hostRefresh := time.NewTicker(hostRefreshInterval)
+	defer hostRefresh.Stop()
+
 	for {
 		select {
+		case <-hostRefresh.C:
+			for _, host := range h.hostService.Hosts() {
+				if err := sseWriter.Event("update-host", host); err != nil {
+					log.Error().Err(err).Msg("error writing event to event stream")
+					return
+				}
+			}
 		case host := <-availableHosts:
 			if err := sseWriter.Event("update-host", host); err != nil {
 				log.Error().Err(err).Msg("error writing event to event stream")
