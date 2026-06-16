@@ -7,7 +7,7 @@ title: Environment Variables and Subcommands
 Configurations can be done with flags or environment variables. The table below outlines all supported options and their respective env vars.
 
 | Flag                   | Env Variable                | Default         |
-|------------------------|-----------------------------|-----------------|
+| ---------------------- | --------------------------- | --------------- |
 | `--addr`               | `DOZZLE_ADDR`               | `:8080`         |
 | `--base`               | `DOZZLE_BASE`               | `/`             |
 | `--hostname`           | `DOZZLE_HOSTNAME`           | `""`            |
@@ -35,6 +35,25 @@ Configurations can be done with flags or environment variables. The table below 
 > [!TIP]
 > Some flags like `--remote-host` or `--remote-agent` can be used multiple times. For example, `--remote-agent 167.99.1.1:7007 --remote-agent 167.99.1.2:7007` or comma-separated `DOZZLE_REMOTE_AGENT=167.99.1.1:7007,167.99.1.2:7007`.
 
+## Host Disk Usage
+
+The dashboard shows each host's root filesystem usage (percentage used and free space) next to CPU and memory. Dozzle reads this with `statfs` on the machine it runs on, so it works for the local host and for [agents](/guide/agent). Remote hosts connected over a Docker socket or TCP do not report disk usage, since Dozzle would only see its own filesystem.
+
+When Dozzle runs inside a container, `/` is the container's filesystem rather than the host. To report the real host disk, mount the host root into the container and point `DOZZLE_HOST_FS_ROOT` at the mount:
+
+```sh
+docker run --volume=/var/run/docker.sock:/var/run/docker.sock \
+  --volume=/:/host:ro \
+  -e DOZZLE_HOST_FS_ROOT=/host \
+  -p 8080:8080 amir20/dozzle
+```
+
+Agents use the same variable on their own container. If the path can't be read, the disk metric is hidden for that host.
+
+| Env Variable          | Default |
+| --------------------- | ------- |
+| `DOZZLE_HOST_FS_ROOT` | `/`     |
+
 ## Generate users.yml
 
 Dozzle supports generating `users.yml` file. This file is used to authenticate users. Here is an example:
@@ -46,7 +65,7 @@ docker run -it --rm amir20/dozzle generate admin --password password --email tes
 In this example, `admin` is the username. Email and name are optional but recommended to display accurate avatars. `docker run amir20/dozzle generate --help` displays all options.
 
 | Flag            | Description      | Default |
-|-----------------|------------------| ------- |
+| --------------- | ---------------- | ------- |
 | `--password`    | User's password  |         |
 | `--email`       | User's email     |         |
 | `--name`        | User's full name |         |
