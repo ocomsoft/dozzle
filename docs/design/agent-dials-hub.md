@@ -6,11 +6,12 @@ Status: exploration / RFC. Nothing here is implemented. The goal is to answer
 ## TL;DR
 
 Today the **hub** (the main Dozzle server) dials **agents**. Inverting it so the
-agent dials the hub is attractive mainly for NAT/firewall traversal, dynamic
-registration, and reducing inbound exposure on agent machines. It is not a new
-idea for this codebase: the Dozzle **Cloud** client already works exactly this
-way (Dozzle dials out to Cloud and serves requests over one persistent
-bidirectional gRPC stream). So we already have a working pattern to copy.
+agent dials the hub is attractive for a few reasons, but the strongest is
+**security: it removes the agent's inbound listening port entirely.** The
+others are NAT/firewall traversal and dynamic registration. It is not a new idea
+for this codebase: the Dozzle **Cloud** client already works exactly this way
+(Dozzle dials out to Cloud and serves requests over one persistent bidirectional
+gRPC stream). So we already have a working pattern to copy.
 
 The cost is that the hub gains per-agent connection state, an inbound auth story,
 and we have to multiplex many logical RPCs (logs, stats, events, exec) over a
@@ -46,16 +47,17 @@ to every agent on 7007.** Agents never dial out.
 
 Reasons the reversed model is appealing, roughly in order of impact:
 
-1. **NAT / firewall traversal.** This is the big one. If an agent runs on a home
-   server, a laptop, a small VPS behind a cloud firewall, or any network where
-   you cannot open an inbound port, the hub simply cannot reach it today. If the
-   agent dials out instead, it only needs outbound 443, which almost everyone
-   already allows. The hub needs exactly one reachable address.
+1. **No inbound listening port on agent hosts (security).** This is the serious
+   one. See the dedicated section below. An agent that only dials out exposes
+   nothing to listen on, removing a whole class of "exposed `:7007`" failures.
 
-2. **Less attack surface on agent hosts.** An agent that only makes outbound
-   connections exposes no listening port. Nothing to port-scan, nothing to
-   firewall per host. The single inbound listener moves to the hub, which is the
-   box you were already hardening.
+2. **NAT / firewall traversal.** If an agent runs on a home server, a laptop, a
+   small VPS behind a cloud firewall, or any network where you cannot open an
+   inbound port, the hub simply cannot reach it today. If the agent dials out
+   instead, it only needs outbound 443, which almost everyone already allows. The
+   hub needs exactly one reachable address. This is tightly linked to #1: the
+   common workaround today is to port-forward `7007` to the internet, which is
+   exactly the exposure that makes #1 dangerous.
 
 3. **Dynamic registration / autoscaling.** Today adding a host means editing the
    hub's `--remote-agent` list (or relying on swarm DNS). With dial-in, a freshly
@@ -68,6 +70,46 @@ Reasons the reversed model is appealing, roughly in order of impact:
    home to one control plane" is the standard SaaS agent shape. It is also
    literally what Dozzle Cloud already is (see below), so inverting agents makes
    the two models converge.
+
+### Security, concretely: why the listening port is the real problem
+
+The agent's default transport security is weaker than it looks, and the asset
+behind it is high-value. Three facts compound:
+
+1. **The mTLS key is effectively public.** The official images embed a single
+   shared `shared_cert.pem` / `shared_key.pem`, written from CI secrets at build
+   time (`.github/workflows/deploy.yml`), identical in every `amir20/dozzle`
+   image. The agent requires a client cert (`tls.RequireAndVerifyClientCert`),
+   but since every copy of Dozzle holds the same key, that check only proves the
+   peer is _a Dozzle binary_ — which an attacker also runs. The project's own
+   docs concede this (`docs/guide/agent.md`): "if Dozzle is exposed externally
+   and an attacker knows exactly which port the agent is running on, then they
+   can set up their own Dozzle instance and connect to the agent." Custom certs
+   (`--cert` / `--key`) restore real authentication, but they are opt-in and most
+   deployments never set them.
+
+2. **The asset behind the port is root-equivalent.** The agent holds the Docker
+   socket. Anyone who reaches `:7007` with the public key can read every
+   container's logs, and via `ContainerExec` / `ContainerAttach` (and container
+   actions, when enabled) run commands inside containers — which on most hosts is
+   a path to host root.
+
+3. **NAT pressure pushes people to expose it.** Because the hub must reach the
+   agent inbound, users behind NAT routinely port-forward `7007` to the public
+   internet. That turns the weak default auth in (1) into remote code execution
+   per (2).
+
+So today the agent's safety rests almost entirely on _network isolation_ — keep
+`7007` off untrusted networks. That is a fragile control: it is one careless
+port mapping or firewall rule away from full compromise, and the in-band auth
+does not save you when it fails.
+
+Inverting the direction removes the root cause rather than mitigating it. A
+dial-out agent has **no listening socket at all**: nothing to port-scan, nothing
+to firewall per host, no way to "accidentally expose" it. Authentication moves to
+the hub's single inbound endpoint, where it can be a real per-agent token or
+client cert (issued and revocable), instead of a shared key baked into a public
+image. Defense in depth becomes the default instead of an opt-in.
 
 The honest counterpoint, i.e. why it is hub->agent today, is that the current
 design is genuinely simpler:
